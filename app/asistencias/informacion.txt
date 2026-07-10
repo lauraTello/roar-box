@@ -1,0 +1,11 @@
+dominio:roarbox.duckdns.org
+account
+lucilau2530@gmail.com
+type
+free
+token
+41c97bbe-c249-41c7-9adc-4c5f998c724d
+token generated
+8 hours ago
+created date
+9 Jul 2026, 19:39:03

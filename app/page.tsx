@@ -2,6 +2,9 @@
 
 import { useState, useEffect } from "react";
 import { supabase } from "../lib/supabaseClient";
+import { QRCodeSVG } from "qrcode.react";
+import Sidebar from "./components/Sidebar";
+import Link from "next/link";
 import {
   Calendar,
   Users,
@@ -15,6 +18,9 @@ import {
   Loader2,
   Pencil,
   Trash2,
+  RefreshCw,
+  QrCode,
+   ScanLine
 } from "lucide-react";
 import {
   LineChart,
@@ -39,17 +45,6 @@ const datosIngresos = [
   { mes: "Jun", ingresos: 2800 },
 ];
 
-const alertasVencimiento = [
-  { id: 1, nombre: "Marcos L.", restante: "Vence hoy", urgencia: "alta" },
-  { id: 2, nombre: "Sofía P.", restante: "En 2 días", urgencia: "media" },
-  { id: 3, nombre: "Alejandra G.", restante: "En 3 días", urgencia: "media" },
-];
-
-const transacciones = [
-  { id: 1, fecha: "1/2026", monto: "$50", metodo: "Efectivo", cliente: "Alejandro G." },
-  { id: 2, fecha: "1/2026", monto: "$50", metodo: "Efectivo", cliente: "Alejandro G." },
-  { id: 3, fecha: "1/2026", monto: "$50", metodo: "Efectivo", cliente: "Alejandro G." },
-];
 
 /* ------------------------------------------------------------------ */
 /* COMPONENTES PEQUEÑOS                                                */
@@ -139,7 +134,85 @@ function EstadoBadge({ estado }: { estado: string }) {
     </span>
   );
 }
+/* ------------------------------------------------------------------ */
+/* Duracion Plan Dias                                                 */
+/* ------------------------------------------------------------------ */
+const DURACION_PLAN_DIAS: Record<string, number> = {
+  "Plan f.": 13,
+  "Mensualidad": 30,
+  "Plan M": 8,
+  "Clase": 1,
+};
 
+                  
+function formatearFecha(fecha: Date): string {
+  return fecha.toISOString().split("T")[0];
+}
+function formatearMoneda(valor: number): string {
+  return valor.toLocaleString("es-CO", {
+    style: "currency",
+    currency: "COP",
+    minimumFractionDigits: 0,
+  });
+}
+
+function formatearFechaCorta(fecha: string): string {
+  const conHora = fecha.length === 10 ? `${fecha}T00:00:00` : fecha;
+  return new Date(conHora).toLocaleDateString("es-CO", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+/* ------------------------------------------------------------------ */
+/* Calcular estado                                                    */
+/* ------------------------------------------------------------------ */
+
+function calcularEstado(fechaVencimiento: string): string {
+  const hoy = new Date();
+  hoy.setHours(0, 0, 0, 0);
+  const vencimiento = new Date(fechaVencimiento + "T00:00:00");
+  return vencimiento >= hoy ? "Activa" : "Vencida";
+}
+/* ------------------------------------------------------------------ */
+/* CALCULAR ALERTAS                                                   */
+/* ------------------------------------------------------------------ */
+function calcularAlertas(usuarios: Usuario[]): Alerta[] {
+  const hoy = new Date();
+  hoy.setHours(0, 0, 0, 0);
+
+  return usuarios
+    .map((u) => {
+      const vencimiento = new Date(u.fecha_vencimiento + "T00:00:00");
+      const dias = Math.round(
+        (vencimiento.getTime() - hoy.getTime()) / (1000 * 60 * 60 * 24)
+      );
+      return { ...u, dias };
+    })
+    .filter((u) => u.dias <= 7)
+    .sort((a, b) => a.dias - b.dias)
+    .map((u) => {
+      let restante: string;
+      let urgencia: "alta" | "media";
+
+      if (u.dias < 0) {
+        const diasVencido = Math.abs(u.dias);
+        restante = `Venció hace ${diasVencido} día${diasVencido === 1 ? "" : "s"}`;
+        urgencia = "alta";
+      } else if (u.dias === 0) {
+        restante = "Vence hoy";
+        urgencia = "alta";
+      } else if (u.dias <= 2) {
+        restante = `En ${u.dias} día${u.dias === 1 ? "" : "s"}`;
+        urgencia = "alta";
+      } else {
+        restante = `En ${u.dias} días`;
+        urgencia = "media";
+      }
+
+      return { id: u.id, nombre: u.nombre_completo, restante, urgencia };
+    });
+}
 /* ------------------------------------------------------------------ */
 /* TIPOS                                                               */
 /* ------------------------------------------------------------------ */
@@ -165,16 +238,30 @@ type FormularioUsuario = {
   metodo_pago: string;
   monto: string;
 };
+type Alerta = {
+  id: string;
+  nombre: string;
+  restante: string;
+  urgencia: "alta" | "media";
+};
 
 const formularioVacio: FormularioUsuario = {
   nombre_completo: "",
   numero_documento: "",
   telefono: "",
-  plan: "Pase Libre",
+  plan: "Clase",
   fecha_inicio: "",
   fecha_vencimiento: "",
   metodo_pago: "Efectivo",
   monto: "",
+};
+
+type Pago = {
+  id: string;
+  monto: number;
+  metodo_pago: string;
+  fecha_pago: string;
+  usuarios: { nombre_completo: string } | null;
 };
 
 /* ------------------------------------------------------------------ */
@@ -199,15 +286,33 @@ export default function Dashboard() {
   const [usuarioAEliminar, setUsuarioAEliminar] = useState<Usuario | null>(null);
   const [eliminando, setEliminando] = useState(false);
 
+  // Usuario cuyo QR se está mostrando (controla el modal de "Ver QR")
+  const [usuarioQR, setUsuarioQR] = useState<Usuario | null>(null);
+
+
+  // Asistencias registradas hoy (para el card del dashboard)
+  const [asistenciasHoy, setAsistenciasHoy] = useState<number>(0);
+
   // Ingresos del mes actual, calculados desde la tabla "pagos"
   const [ingresosMes, setIngresosMes] = useState<number>(0);
   const [cargandoIngresos, setCargandoIngresos] = useState(true);
+
+  //pagos
+  const [ultimosPagos, setUltimosPagos] = useState<Pago[]>([]);
+  const [cargandoPagos, setCargandoPagos] = useState(true);
+  const [datosIngresosMensuales, setDatosIngresosMensuales] = useState<{ mes: string; ingresos: number }[]>([]);
+  const [cargandoGrafica, setCargandoGrafica] = useState(true);
 
   // Carga inicial: usuarios + ingresos del mes
   useEffect(() => {
     cargarUsuarios();
     cargarIngresosMes();
+    cargarUltimosPagos();
+    cargarIngresosPorMes();
+    cargarAsistenciasHoy();
   }, []);
+  // Inicia/detiene la cámara cada vez que se abre o cierra el modal del escáner
+  
 
   async function cargarIngresosMes() {
     setCargandoIngresos(true);
@@ -243,6 +348,68 @@ export default function Dashboard() {
     setCargandoIngresos(false);
   }
 
+  // Trae los últimos 5 pagos registrados, con el nombre del usuario asociado
+  async function cargarUltimosPagos() {
+    setCargandoPagos(true);
+    const { data, error } = await supabase
+      .from("pagos")
+      .select("id, monto, metodo_pago, fecha_pago, usuarios(nombre_completo)")
+      .order("fecha_pago", { ascending: false })
+      .limit(5);
+
+    if (error) {
+      console.error("Error cargando últimas transacciones:", error.message);
+    } else if (data) {
+      setUltimosPagos(data as unknown as Pago[]);
+    }
+    setCargandoPagos(false);
+  }
+
+  // Agrupa los pagos de los últimos 6 meses (incluyendo el actual) para la gráfica
+  async function cargarIngresosPorMes() {
+    setCargandoGrafica(true);
+    const ahora = new Date();
+    const inicioRango = new Date(ahora.getFullYear(), ahora.getMonth() - 5, 1);
+
+    const { data, error } = await supabase
+      .from("pagos")
+      .select("monto, fecha_pago")
+      .gte("fecha_pago", formatearFecha(inicioRango));
+
+    if (error) {
+      console.error("Error cargando histórico de ingresos:", error.message);
+      setCargandoGrafica(false);
+      return;
+    }
+
+    const nombresMes = [
+      "Ene", "Feb", "Mar", "Abr", "May", "Jun",
+      "Jul", "Ago", "Sep", "Oct", "Nov", "Dic",
+    ];
+
+    const meses: { mes: string; ingresos: number }[] = [];
+    for (let i = 5; i >= 0; i--) {
+      const fecha = new Date(ahora.getFullYear(), ahora.getMonth() - i, 1);
+      meses.push({ mes: nombresMes[fecha.getMonth()], ingresos: 0 });
+    }
+
+    (data as { monto: number; fecha_pago: string }[]).forEach((p) => {
+      const conHora =
+        p.fecha_pago.length === 10 ? `${p.fecha_pago}T00:00:00` : p.fecha_pago;
+      const fechaPago = new Date(conHora);
+      const diffMeses =
+        (ahora.getFullYear() - fechaPago.getFullYear()) * 12 +
+        (ahora.getMonth() - fechaPago.getMonth());
+      const indice = 5 - diffMeses;
+      if (indice >= 0 && indice < 6) {
+        meses[indice].ingresos += Number(p.monto);
+      }
+    });
+
+    setDatosIngresosMensuales(meses);
+    setCargandoGrafica(false);
+  }
+
   async function cargarUsuarios() {
     setCargandoUsuarios(true);
     const { data, error } = await supabase
@@ -257,6 +424,26 @@ export default function Dashboard() {
     }
     setCargandoUsuarios(false);
   }
+
+  async function cargarAsistenciasHoy() {
+    const hoy = new Date();
+    const inicioDia = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()).toISOString();
+    const finDia = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + 1).toISOString();
+
+    const { count, error } = await supabase
+      .from("asistencias")
+      .select("*", { count: "exact", head: true })
+      .gte("fecha_hora", inicioDia)
+      .lt("fecha_hora", finDia);
+
+    if (error) {
+      console.error("Error cargando asistencias de hoy:", error.message);
+    } else {
+      setAsistenciasHoy(count ?? 0);
+    }
+  }
+
+  
 
   function actualizarCampo(campo: keyof FormularioUsuario, valor: string) {
     setFormulario((prev) => ({ ...prev, [campo]: valor }));
@@ -287,6 +474,30 @@ export default function Dashboard() {
     setMostrarModal(true);
   }
 
+  //Abrir modal renovar
+  // Abre el modal en modo "renovar": fecha_inicio = hoy, fecha_vencimiento =
+  // hoy + duración del plan. Listo para registrar el pago de la renovación.
+  function abrirModalRenovar(u: Usuario) {
+    const hoy = new Date();
+    const dias = DURACION_PLAN_DIAS[u.plan] ?? 30;
+    const nuevoVencimiento = new Date(hoy);
+    nuevoVencimiento.setDate(hoy.getDate() + dias);
+
+    setUsuarioEditandoId(u.id);
+    setFormulario({
+      nombre_completo: u.nombre_completo,
+      numero_documento: u.numero_documento,
+      telefono: u.telefono || "",
+      plan: u.plan,
+      fecha_inicio: formatearFecha(hoy),
+      fecha_vencimiento: formatearFecha(nuevoVencimiento),
+      metodo_pago: "Efectivo",
+      monto: "",
+    });
+    setErrorFormulario(null);
+    setMostrarModal(true);
+  }
+
   function cerrarModal() {
     setMostrarModal(false);
     setUsuarioEditandoId(null);
@@ -304,6 +515,12 @@ export default function Dashboard() {
       !formulario.fecha_vencimiento
     ) {
       setErrorFormulario("Completa al menos nombre, documento y fechas.");
+      return;
+    }
+
+    // Si se ingresó algo en "Monto", debe ser un número mayor a cero
+    if (formulario.monto && parseFloat(formulario.monto) <= 0) {
+      setErrorFormulario("El monto debe ser mayor a $0. Déjalo vacío si no vas a registrar un pago.");
       return;
     }
 
@@ -334,7 +551,7 @@ export default function Dashboard() {
       }
 
       // Si además se ingresó un monto, registramos un pago nuevo asociado
-      if (formulario.monto) {
+      if (formulario.monto && parseFloat(formulario.monto) > 0) {
         const { error: errorPago } = await supabase.from("pagos").insert({
           usuario_id: usuarioEditandoId,
           monto: parseFloat(formulario.monto),
@@ -371,7 +588,7 @@ export default function Dashboard() {
         return;
       }
 
-      if (formulario.monto) {
+      if (formulario.monto && parseFloat(formulario.monto) > 0) {
         const { error: errorPago } = await supabase.from("pagos").insert({
           usuario_id: nuevoUsuario.id,
           monto: parseFloat(formulario.monto),
@@ -386,6 +603,8 @@ export default function Dashboard() {
 
     await cargarUsuarios();
     await cargarIngresosMes();
+    await cargarUltimosPagos();
+    await cargarIngresosPorMes();
     setFormulario(formularioVacio);
     setGuardando(false);
     cerrarModal();
@@ -407,6 +626,7 @@ export default function Dashboard() {
 
     await cargarUsuarios();
     await cargarIngresosMes();
+    await cargarUltimosPagos();
     setEliminando(false);
     setUsuarioAEliminar(null);
   }
@@ -416,8 +636,9 @@ export default function Dashboard() {
   );
 
   // ----- Stats calculadas en tiempo real a partir de los datos cargados -----
-  const usuariosActivos = usuarios.filter((u) => u.estado === "Activa").length;
-
+  const usuariosActivos = usuarios.filter(
+    (u) => calcularEstado(u.fecha_vencimiento) === "Activa"
+  ).length;
   const hoy = new Date();
   hoy.setHours(0, 0, 0, 0);
   const enSieteDias = new Date(hoy);
@@ -433,58 +654,12 @@ export default function Dashboard() {
     currency: "COP",
     minimumFractionDigits: 0,
   });
+  const alertas = calcularAlertas(usuarios);
 
   return (
     <div className="flex min-h-screen bg-[#0B0B0B] text-white">
       {/* 1. BARRA LATERAL (Sidebar) */}
-      <aside className="w-64 bg-[#121212] border-r border-[#1F1F1F] flex flex-col justify-between">
-        <div>
-          {/* Banner del logo: imagen completa, sin recortar, ancho del sidebar */}
-          <div className="relative mb-6">
-          <img
-            src="/fondoRoarLogo.png"
-            alt="ROAR Control Panel"
-            className="block w-full"
-            style={{ display: "block", width: "100%", height: "auto" }}
-          />
-          {/* Degradado que mezcla el final de la imagen con el fondo del sidebar */}
-          <div
-            className="absolute bottom-0 left-0 w-full h-16 pointer-events-none"
-            style={{
-              background: "linear-gradient(to bottom, transparent, #121212)",
-            }}
-          />
-          <span className="block text-center text-lg font-mono text-[#c43232] tracking-wider font-bold uppercase pt-2 pb-5 -mt-1 relative ">
-          Control Panel
-          </span>
-    </div>
-
-          <nav className="space-y-2 px-6">
-            <a
-              href="#"
-              className="flex items-center gap-3 px-4 py-3 bg-[#c43232] text-white rounded-xl font-bold transition"
-            >
-              <Calendar size={20} /> Vista Principal
-            </a>
-            <a
-              href="#"
-              className="flex items-center gap-3 px-4 py-3 text-gray-400 hover:bg-[#1F1F1F] hover:text-white rounded-xl transition"
-            >
-              <Users size={20} /> La Manada (Usuarios)
-            </a>
-            <a
-              href="#"
-              className="flex items-center gap-3 px-4 py-3 text-gray-400 hover:bg-[#1F1F1F] hover:text-white rounded-xl transition"
-            >
-              <DollarSign size={20} /> Trazabilidad de Pagos
-            </a>
-          </nav>
-        </div>
-
-        <p className="text-[10px] text-gray-600 italic text-center px-6 pb-6">
-          El miedo huye cuando ruge el león
-        </p>
-      </aside>
+      <Sidebar />
 
       {/* CONTENIDO PRINCIPAL */}
       <main
@@ -506,12 +681,20 @@ export default function Dashboard() {
               Jamundí, Valle del Cauca · 1 de Junio, 2026
             </p>
           </div>
-          <button
-            onClick={abrirModalCrear}
-            className="flex items-center gap-2 bg-[#c43232] hover:bg-[#c41840] text-white font-bold px-5 py-3 rounded-xl transition shadow-[0_0_20px_rgba(225,29,72,0.25)]"
-          >
-            <Plus size={18} /> Añadir Usuario
-          </button>
+          <div className="flex items-center gap-3">
+            <Link
+              href="/escanear"
+              className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-5 py-3 rounded-xl transition"
+            >
+              <ScanLine size={18} /> Escanear Asistencia
+            </Link>
+            <button
+              onClick={abrirModalCrear}
+              className="flex items-center gap-2 bg-[#c43232] hover:bg-[#c41840] text-white font-bold px-5 py-3 rounded-xl transition shadow-[0_0_20px_rgba(225,29,72,0.25)]"
+            >
+              <Plus size={18} /> Añadir Usuario
+            </button>
+          </div>
         </div>
 
         {/* FILA DE STATS */}
@@ -521,7 +704,7 @@ export default function Dashboard() {
             value={cargandoUsuarios ? "..." : String(usuariosActivos)}
             icon={<Users size={20} />}
           />
-          <StatCard label="Asistencia Hoy" value="0" icon={<Calendar size={20} />} />
+          <StatCard label="Asistencia Hoy" value={String(asistenciasHoy)} icon={<Calendar size={20} />} />
           <StatCard
             label="Ingresos Mes"
             value={cargandoIngresos ? "..." : ingresosMesFormateado}
@@ -594,10 +777,26 @@ export default function Dashboard() {
                     </div>
 
                     <div className="flex items-center gap-3 shrink-0">
-                      <EstadoBadge estado={u.estado} />
+                      <EstadoBadge estado={calcularEstado(u.fecha_vencimiento)} />
 
                       {/* Acciones: aparecen siempre en móvil, con hover en desktop */}
                       <div className="flex items-center gap-1">
+                        {calcularEstado(u.fecha_vencimiento) === "Vencida" && (
+                          <button
+                            onClick={() => abrirModalRenovar(u)}
+                            title="Renovar membresía"
+                            className="p-1.5 rounded-lg text-emerald-500 hover:text-emerald-400 hover:bg-emerald-500/10 transition"
+                          >
+                            <RefreshCw size={14} />
+                          </button>
+                        )}
+                        <button
+                          onClick={() => setUsuarioQR(u)}
+                          title="Ver código QR"
+                          className="p-1.5 rounded-lg text-gray-500 hover:text-white hover:bg-[#1F1F1F] transition"
+                        >
+                          <QrCode size={14} />
+                        </button>
                         <button
                           onClick={() => abrirModalEditar(u)}
                           title="Editar usuario"
@@ -631,7 +830,12 @@ export default function Dashboard() {
             icon={<AlertTriangle size={16} className="text-[#c43232]" />}
           >
             <div className="flex flex-col gap-3">
-              {alertasVencimiento.map((a) => (
+              {!cargandoUsuarios && alertas.length === 0 && (
+                <p className="text-sm text-gray-600 py-4 text-center">
+                  No hay vencimientos próximos. 🦁
+                </p>
+              )}
+              {alertas.map((a) => (
                 <div
                   key={a.id}
                   className="flex items-center justify-between bg-[#0B0B0B] border border-[#1F1F1F] rounded-xl px-4 py-3"
@@ -664,50 +868,60 @@ export default function Dashboard() {
             icon={<DollarSign size={16} className="text-[#c43232]" />}
           >
             <div className="h-56 -ml-2">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={datosIngresos}>
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    stroke="#1F1F1F"
-                    vertical={false}
-                  />
-                  <XAxis
-                    dataKey="mes"
-                    stroke="#6B7280"
-                    fontSize={12}
-                    tickLine={false}
-                    axisLine={false}
-                  />
-                  <YAxis
-                    stroke="#6B7280"
-                    fontSize={12}
-                    tickLine={false}
-                    axisLine={false}
-                    width={45}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      background: "#121212",
-                      border: "1px solid #1F1F1F",
-                      borderRadius: 10,
-                      color: "#fff",
-                    }}
-                    labelStyle={{ color: "#c43232", fontWeight: 700 }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="ingresos"
-                    stroke="#c43232"
-                    strokeWidth={3}
-                    dot={{ fill: "#c43232", r: 4 }}
-                    activeDot={{ r: 6 }}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
+              {cargandoGrafica ? (
+                <p className="flex items-center justify-center gap-2 text-sm text-gray-500 h-full">
+                  <Loader2 size={16} className="animate-spin" /> Cargando gráfica...
+                </p>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                  <LineChart data={datosIngresosMensuales}>
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      stroke="#1F1F1F"
+                      vertical={false}
+                    />
+                    <XAxis
+                      dataKey="mes"
+                      stroke="#6B7280"
+                      fontSize={12}
+                      tickLine={false}
+                      axisLine={false}
+                    />
+                    <YAxis
+                      stroke="#6B7280"
+                      fontSize={12}
+                      tickLine={false}
+                      axisLine={false}
+                      width={45}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        background: "#121212",
+                        border: "1px solid #1F1F1F",
+                        borderRadius: 10,
+                        color: "#fff",
+                      }}
+                      labelStyle={{ color: "#c43232", fontWeight: 700 }}
+                      formatter={(value) => formatearMoneda(Number(value))}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="ingresos"
+                      stroke="#c43232"
+                      strokeWidth={3}
+                      dot={{ fill: "#c43232", r: 4 }}
+                      activeDot={{ r: 6 }}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              )}
             </div>
           </Panel>
 
+      
+
           {/* CUADRANTE 4: Últimas transacciones */}
+
           <Panel
             title="Últimas Transacciones"
             icon={<FileDown size={16} className="text-[#c43232]" />}
@@ -718,31 +932,47 @@ export default function Dashboard() {
             }
           >
             <div className="flex flex-col divide-y divide-[#1F1F1F]">
-              {transacciones.map((t) => (
-                <div
-                  key={t.id}
-                  className="flex items-center justify-between py-3 text-sm"
-                >
-                  <div className="flex flex-col">
-                    <span className="font-semibold text-white">
-                      {t.cliente}
-                    </span>
-                    <span className="text-xs text-gray-500">{t.fecha}</span>
+              {cargandoPagos && (
+                <p className="flex items-center justify-center gap-2 text-sm text-gray-500 py-6">
+                  <Loader2 size={16} className="animate-spin" /> Cargando transacciones...
+                </p>
+              )}
+
+              {!cargandoPagos && ultimosPagos.length === 0 && (
+                <p className="text-sm text-gray-600 py-4 text-center">
+                  Aún no hay transacciones registradas.
+                </p>
+              )}
+
+              {!cargandoPagos &&
+                ultimosPagos.map((t) => (
+                  <div
+                    key={t.id}
+                    className="flex items-center justify-between py-3 text-sm"
+                  >
+                    <div className="flex flex-col">
+                      <span className="font-semibold text-white">
+                        {t.usuarios?.nombre_completo ?? "Usuario eliminado"}
+                      </span>
+                      <span className="text-xs text-gray-500">
+                        {formatearFechaCorta(t.fecha_pago)}
+                      </span>
+                    </div>
+                    <div className="flex flex-col items-end">
+                      <span className="font-bold text-emerald-400">
+                        {formatearMoneda(t.monto)}
+                      </span>
+                      <span className="text-xs text-gray-500">{t.metodo_pago}</span>
+                    </div>
                   </div>
-                  <div className="flex flex-col items-end">
-                    <span className="font-bold text-emerald-400">
-                      {t.monto}
-                    </span>
-                    <span className="text-xs text-gray-500">{t.metodo}</span>
-                  </div>
-                </div>
-              ))}
+                ))}
             </div>
           </Panel>
         </div>
         {/* cierre del wrapper relative z-10 */}
         </div>
       </main>
+      
 
       {/* MODAL: Añadir / Editar Usuario */}
       {mostrarModal && (
@@ -818,10 +1048,10 @@ export default function Dashboard() {
                   onChange={(e) => actualizarCampo("plan", e.target.value)}
                   className="w-full bg-[#0B0B0B] border border-[#1F1F1F] rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#c43232] transition"
                 >
-                  <option value="Pase Libre">Pase Libre</option>
-                  <option value="Pase P.">Pase P.</option>
-                  <option value="Mensualidad">Mensualidad</option>
-                  <option value="Clase Suelta">Clase Suelta</option>
+                  <option value="Clase">Clase</option>
+                  <option value="Plan f.">Plan Frecuencia.</option>
+                  <option value="Mensualidad">Plan Mensual</option>
+                  <option value="Plan M">Plan Musculación</option>
                 </select>
               </div>
 
@@ -969,8 +1199,33 @@ export default function Dashboard() {
               >
                 {eliminando && <Loader2 size={16} className="animate-spin" />}
                 {eliminando ? "Eliminando..." : "Sí, eliminar"}
-              </button>
+</button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: Código QR del usuario */}
+      {usuarioQR && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+          <div className="bg-[#121212] border border-[#1F1F1F] rounded-2xl p-6 w-full max-w-sm text-center">
+            <h3 className="text-lg font-bold text-white mb-1">
+              {usuarioQR.nombre_completo}
+            </h3>
+            <p className="text-sm text-gray-500 mb-5">
+              Este es su código de acceso para registrar asistencia.
+            </p>
+
+            <div className="bg-white rounded-xl p-4 inline-block">
+              <QRCodeSVG value={usuarioQR.id} size={200} />
+            </div>
+
+            <button
+              onClick={() => setUsuarioQR(null)}
+              className="w-full mt-5 bg-[#1F1F1F] hover:bg-[#2A2A2A] text-white font-bold py-2.5 rounded-xl transition"
+            >
+              Cerrar
+            </button>
           </div>
         </div>
       )}
