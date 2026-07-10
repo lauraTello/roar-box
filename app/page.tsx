@@ -664,7 +664,7 @@ export default function Dashboard() {
       {/* CONTENIDO PRINCIPAL */}
       <main
         className="flex-1 p-8 overflow-y-auto relative bg-cover bg-center bg-no-repeat bg-fixed"
-        style={{ backgroundImage: "url('/fondoRoar.png')" }}
+        style={{ backgroundImage: "url('/FondoRoar.png')" }}
       >
         {/* Overlay oscuro suave, solo para que el texto se lea sin tapar la imagen */}
         <div className="absolute inset-0 bg-[#0B0B0B]/50 pointer-events-none" />

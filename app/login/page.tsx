@@ -103,4 +103,4 @@ export default function PaginaLogin() {
   );
 }
 
-///correo roar : adminRoar@roar.com contraseña: Roar2026.entrenadorRoar@roar.com contra:entrenador01
+///correo roar : adminRoar@roar.com contraseña: Roar2026. entrenadorRoar@roar.com contra:entrenador01
