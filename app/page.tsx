@@ -749,8 +749,13 @@ export default function Dashboard() {
             <h1 className="text-3xl font-black text-white">
               Roar Box  - Dashboard
             </h1>
-            <p className="text-gray-500 text-sm mt-1">
-              Jamundí, Valle del Cauca · 1 de Junio, 2026
+           <p className="text-white-500 text-sm mt-1">
+              Jamundí, Valle del Cauca ·{" "}
+              {new Date().toLocaleDateString("es-CO", {
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+              })}
             </p>
           </div>
           <div className="flex items-center gap-3">

@@ -3,12 +3,15 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabaseClient";
-import { Loader2 } from "lucide-react";
+import { Loader2,Eye, EyeOff } from "lucide-react";
+import LeonMascota from "./../components/LeonMascota";
 
 export default function PaginaLogin() {
   const router = useRouter();
-  const [email, setEmail] = useState("");
+const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [contrasenaEnfocada, setContrasenaEnfocada] = useState(false);
+  const [mostrarContrasena, setMostrarContrasena] = useState(false);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,11 +50,12 @@ export default function PaginaLogin() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#0B0B0B] text-white p-4">
       <div className="w-full max-w-sm bg-[#121212] border border-[#1F1F1F] rounded-2xl p-8">
-        <div className="text-center mb-6">
-          <h1 className="text-2xl font-black text-[#c43232] uppercase tracking-wider">
+        <div className="text-center mb-4">
+          <LeonMascota tapado={contrasenaEnfocada} />
+          <h1 className="text-2xl font-black text-[#c43232] uppercase tracking-wider mt-2">
             Roar Box
           </h1>
-          <p className="text-gray-500 text-sm mt-1">Control Panel</p>
+          <p className="text-gray-500 text-sm mt-1">Login</p>
         </div>
 
         <form onSubmit={manejarLogin} className="space-y-4">
@@ -73,14 +77,25 @@ export default function PaginaLogin() {
             <label className="block text-xs font-semibold text-gray-400 mb-1.5">
               Contraseña
             </label>
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full bg-[#0B0B0B] border border-[#1F1F1F] rounded-lg px-3 py-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#c43232] transition"
-            />
+            <div className="relative">
+              <input
+                type={mostrarContrasena ? "text" : "password"}
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                onFocus={() => setContrasenaEnfocada(true)}
+                onBlur={() => setContrasenaEnfocada(false)}
+                placeholder="••••••••"
+                className="w-full bg-[#0B0B0B] border border-[#1F1F1F] rounded-lg px-3 py-2.5 pr-10 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#c43232] transition"
+              />
+              <button
+                type="button"
+                onClick={() => setMostrarContrasena((prev) => !prev)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-white transition"
+              >
+                {mostrarContrasena ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
           </div>
 
           {error && (
