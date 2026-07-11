@@ -28,6 +28,7 @@ type ResumenSemanal = {
 // Planes con límite de visitas semanales (lunes a sábado)
 const LIMITE_VISITAS_SEMANA: Record<string, number> = {
   "Plan f.": 3,
+  "Plan f. 2": 2,
 };
 
 // Devuelve el rango lunes 00:00 → domingo 00:00 (exclusivo) de la semana de "fecha"
