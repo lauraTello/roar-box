@@ -14,6 +14,8 @@ type Usuario = {
   fecha_inicio: string;
   fecha_vencimiento: string;
   estado: string;
+  activo: boolean;
+  es_generico: boolean;
 };
 
 function calcularEstado(fechaVencimiento: string): string {
@@ -73,9 +75,24 @@ export default function PaginaUsuarios() {
     }
     setCargando(false);
   }
+  async function alternarActivo(usuario: Usuario) {
+    const { error } = await supabase
+      .from("usuarios")
+      .update({ activo: !usuario.activo })
+      .eq("id", usuario.id);
 
-  const usuariosFiltrados = usuarios.filter((u) =>
-    u.nombre_completo.toLowerCase().includes(busqueda.toLowerCase())
+    if (error) {
+      console.error("Error actualizando estado activo:", error.message);
+      return;
+    }
+
+    await cargarUsuarios();
+  }
+
+  const usuariosFiltrados = usuarios.filter(
+    (u) =>
+      !u.es_generico &&
+      u.nombre_completo.toLowerCase().includes(busqueda.toLowerCase())
   );
 
   return (
@@ -104,7 +121,7 @@ export default function PaginaUsuarios() {
           />
         </div>
 
-        <div className="bg-[#121212] border border-[#1F1F1F] rounded-2xl overflow-hidden">
+        <div className="bg-[#121212] border border-[#1F1F1F] rounded-2xl overflow-hidden max-h-[600px] overflow-y-auto">
           {cargando && (
             <p className="flex items-center justify-center gap-2 text-sm text-gray-500 py-10">
               <Loader2 size={16} className="animate-spin" /> Cargando la manada...
@@ -128,11 +145,12 @@ export default function PaginaUsuarios() {
                   <th className="px-5 py-3">Inicio</th>
                   <th className="px-5 py-3">Vencimiento</th>
                   <th className="px-5 py-3">Estado</th>
+                  <th className="px-5 py-3">Activo</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1F1F1F]">
                 {usuariosFiltrados.map((u) => (
-                  <tr key={u.id} className="hover:bg-[#1a1a1a] transition">
+                  <tr key={u.id} className={`hover:bg-[#1a1a1a] transition ${!u.activo ? "opacity-40" : ""}`}>
                     <td className="px-5 py-3 font-semibold text-white">
                       {u.nombre_completo}
                     </td>
@@ -151,6 +169,21 @@ export default function PaginaUsuarios() {
                     </td>
                     <td className="px-5 py-3">
                       <EstadoBadge estado={calcularEstado(u.fecha_vencimiento)} />
+                    </td>
+                    <td className="px-5 py-3">
+                      <button
+                        onClick={() => alternarActivo(u)}
+                        title={u.activo ? "Desactivar usuario" : "Activar usuario"}
+                        className={`relative w-9 h-5 rounded-full transition ${
+                          u.activo ? "bg-emerald-600" : "bg-[#1F1F1F]"
+                        }`}
+                      >
+                        <span
+                          className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
+                            u.activo ? "translate-x-4" : "translate-x-0.5"
+                          }`}
+                        />
+                      </button>
                     </td>
                   </tr>
                 ))}

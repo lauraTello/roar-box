@@ -141,7 +141,7 @@ const DURACION_PLAN_DIAS: Record<string, number> = {
   "Plan f.": 13,
   "Mensualidad": 30,
   "Plan M": 8,
-  "Clase": 1,
+  "Clase Dia": 1,
 };
 
                   
@@ -182,6 +182,7 @@ function calcularAlertas(usuarios: Usuario[]): Alerta[] {
   hoy.setHours(0, 0, 0, 0);
 
   return usuarios
+    .filter((u) => u.activo && u.plan !== "Clase Dia")
     .map((u) => {
       const vencimiento = new Date(u.fecha_vencimiento + "T00:00:00");
       const dias = Math.round(
@@ -226,6 +227,8 @@ type Usuario = {
   fecha_inicio: string;
   fecha_vencimiento: string;
   estado: string;
+  activo: boolean;
+  es_generico: boolean;
 };
 
 type FormularioUsuario = {
@@ -249,7 +252,7 @@ const formularioVacio: FormularioUsuario = {
   nombre_completo: "",
   numero_documento: "",
   telefono: "",
-  plan: "Clase",
+  plan: "Clase Dia",
   fecha_inicio: "",
   fecha_vencimiento: "",
   metodo_pago: "Efectivo",
@@ -288,6 +291,13 @@ export default function Dashboard() {
 
   // Usuario cuyo QR se está mostrando (controla el modal de "Ver QR")
   const [usuarioQR, setUsuarioQR] = useState<Usuario | null>(null);
+  // Modal de registro rápido de Clase Día (usuario genérico)
+  const [mostrarModalClase, setMostrarModalClase] = useState(false);
+  const [montoClase, setMontoClase] = useState("");
+  const [metodoClase, setMetodoClase] = useState("Efectivo");
+  const [fechaClase, setFechaClase] = useState("");
+  const [guardandoClase, setGuardandoClase] = useState(false);
+  const [errorClase, setErrorClase] = useState<string | null>(null);
 
 
   // Asistencias registradas hoy (para el card del dashboard)
@@ -630,14 +640,69 @@ export default function Dashboard() {
     setEliminando(false);
     setUsuarioAEliminar(null);
   }
+  async function registrarClaseDia(e: React.FormEvent) {
+    e.preventDefault();
+    setErrorClase(null);
 
-  const usuariosFiltrados = usuarios.filter((u) =>
-    u.nombre_completo.toLowerCase().includes(busqueda.toLowerCase())
+    const monto = parseFloat(montoClase);
+    if (!monto || monto <= 0) {
+      setErrorClase("Ingresa un monto válido.");
+      return;
+    }
+
+    setGuardandoClase(true);
+
+    const usuarioGenerico = usuarios.find((u) => u.es_generico);
+    if (!usuarioGenerico) {
+      setErrorClase("No se encontró el usuario genérico de Clase Día. Contacta soporte.");
+      setGuardandoClase(false);
+      return;
+    }
+
+    const { error } = await supabase.from("pagos").insert({
+      usuario_id: usuarioGenerico.id,
+      monto,
+      metodo_pago: metodoClase,
+      fecha_pago: fechaClase || formatearFecha(new Date()),
+    });
+
+    if (error) {
+      setErrorClase("No se pudo registrar el pago. Intenta de nuevo.");
+      setGuardandoClase(false);
+      return;
+    }
+
+    await cargarIngresosMes();
+    await cargarUltimosPagos();
+    await cargarIngresosPorMes();
+    setMontoClase("");
+    setGuardandoClase(false);
+    setMostrarModalClase(false);
+  }
+
+  async function alternarActivo(usuario: Usuario) {
+    const { error } = await supabase
+      .from("usuarios")
+      .update({ activo: !usuario.activo })
+      .eq("id", usuario.id);
+
+    if (error) {
+      console.error("Error actualizando estado activo:", error.message);
+      return;
+    }
+
+    await cargarUsuarios();
+  }
+
+  const usuariosFiltrados = usuarios.filter(
+    (u) =>
+      !u.es_generico &&
+      u.nombre_completo.toLowerCase().includes(busqueda.toLowerCase())
   );
 
   // ----- Stats calculadas en tiempo real a partir de los datos cargados -----
   const usuariosActivos = usuarios.filter(
-    (u) => calcularEstado(u.fecha_vencimiento) === "Activa"
+    (u) => u.activo && u.plan !== "Clase Dia" && calcularEstado(u.fecha_vencimiento) === "Activa"
   ).length;
   const hoy = new Date();
   hoy.setHours(0, 0, 0, 0);
@@ -645,6 +710,7 @@ export default function Dashboard() {
   enSieteDias.setDate(hoy.getDate() + 7);
 
   const proximosAVencer = usuarios.filter((u) => {
+    if (!u.activo || u.plan === "Clase Dia") return false;
     const fechaVenc = new Date(u.fecha_vencimiento + "T00:00:00");
     return fechaVenc >= hoy && fechaVenc <= enSieteDias;
   }).length;
@@ -688,6 +754,17 @@ export default function Dashboard() {
             >
               <ScanLine size={18} /> Escanear Asistencia
             </Link>
+            <button
+              onClick={() => {
+                setMontoClase("");
+                setFechaClase(formatearFecha(new Date()));
+                setErrorClase(null);
+                setMostrarModalClase(true);
+              }}
+              className="flex items-center gap-2 bg-amber-600 hover:bg-amber-500 text-white font-bold px-5 py-3 rounded-xl transition"
+            >
+              <Plus size={18} /> Clase Día
+            </button>
             <button
               onClick={abrirModalCrear}
               className="flex items-center gap-2 bg-[#c43232] hover:bg-[#c41840] text-white font-bold px-5 py-3 rounded-xl transition shadow-[0_0_20px_rgba(225,29,72,0.25)]"
@@ -746,7 +823,7 @@ export default function Dashboard() {
               />
             </div>
 
-            <div className="flex flex-col divide-y divide-[#1F1F1F]">
+            <div className="flex flex-col divide-y divide-[#1F1F1F] max-h-[420px] overflow-y-auto">
               {cargandoUsuarios && (
                 <p className="flex items-center justify-center gap-2 text-sm text-gray-500 py-6">
                   <Loader2 size={16} className="animate-spin" /> Cargando la
@@ -829,7 +906,7 @@ export default function Dashboard() {
             title="Alertas de Vencimiento Críticas"
             icon={<AlertTriangle size={16} className="text-[#c43232]" />}
           >
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-3 max-h-[420px] overflow-y-auto">
               {!cargandoUsuarios && alertas.length === 0 && (
                 <p className="text-sm text-gray-600 py-4 text-center">
                   No hay vencimientos próximos. 🦁
@@ -1048,7 +1125,7 @@ export default function Dashboard() {
                   onChange={(e) => actualizarCampo("plan", e.target.value)}
                   className="w-full bg-[#0B0B0B] border border-[#1F1F1F] rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#c43232] transition"
                 >
-                  <option value="Clase">Clase</option>
+                  <option value="Clase Dia">Clase Dia</option>
                   <option value="Plan f.">Plan Frecuencia.</option>
                   <option value="Mensualidad">Plan Mensual</option>
                   <option value="Plan M">Plan Musculación</option>
@@ -1226,6 +1303,88 @@ export default function Dashboard() {
             >
               Cerrar
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: Registrar Clase Día (usuario genérico) */}
+      {mostrarModalClase && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+          <div className="bg-[#121212] border border-[#1F1F1F] rounded-2xl p-6 w-full max-w-sm">
+            <h3 className="text-lg font-bold text-white mb-1">Registrar Clase Día</h3>
+            <p className="text-sm text-gray-500 mb-5">
+              Para clientes eventuales que van por una sola clase. No queda registrado
+              individualmente en La Manada, solo el pago cuenta en los ingresos.
+            </p>
+
+            <form onSubmit={registrarClaseDia} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-400 mb-1.5">
+                  Fecha
+                </label>
+                <input
+                  type="date"
+                  value={fechaClase}
+                  onChange={(e) => setFechaClase(e.target.value)}
+                  className="w-full bg-[#0B0B0B] border border-[#1F1F1F] rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#c43232] transition [color-scheme:dark]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-400 mb-1.5">
+                  Monto
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="100"
+                  value={montoClase}
+                  onChange={(e) => setMontoClase(e.target.value)}
+                  placeholder="15000"
+                  className="w-full bg-[#0B0B0B] border border-[#1F1F1F] rounded-lg px-3 py-2.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-[#c43232] transition"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-400 mb-1.5">
+                  Método de pago
+                </label>
+                <select
+                  value={metodoClase}
+                  onChange={(e) => setMetodoClase(e.target.value)}
+                  className="w-full bg-[#0B0B0B] border border-[#1F1F1F] rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#c43232] transition"
+                >
+                  <option value="Efectivo">Efectivo</option>
+                  <option value="Transferencia">Transferencia</option>
+                  <option value="Tarjeta">Tarjeta</option>
+                  <option value="Nequi/Daviplata">Nequi/Daviplata</option>
+                </select>
+              </div>
+
+              {errorClase && (
+                <p className="text-sm text-[#c43232] bg-[#c43232]/10 border border-[#c43232]/30 rounded-lg px-3 py-2">
+                  {errorClase}
+                </p>
+              )}
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setMostrarModalClase(false)}
+                  className="flex-1 bg-[#1F1F1F] hover:bg-[#2A2A2A] text-white font-bold py-2.5 rounded-xl transition"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={guardandoClase}
+                  className="flex-1 flex items-center justify-center gap-2 bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white font-bold py-2.5 rounded-xl transition"
+                >
+                  {guardandoClase && <Loader2 size={16} className="animate-spin" />}
+                  {guardandoClase ? "Guardando..." : "Registrar"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

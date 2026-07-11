@@ -178,7 +178,7 @@ export default function PaginaTienda() {
           </button>
         </div>
 
-        <div className="bg-[#121212] border border-[#1F1F1F] rounded-2xl overflow-hidden">
+        <div className="bg-[#121212] border border-[#1F1F1F] rounded-2xl overflow-hidden max-h-[600px] overflow-y-auto">
           {cargandoProductos && (
             <p className="flex items-center justify-center gap-2 text-sm text-gray-500 py-10">
               <Loader2 size={16} className="animate-spin" /> Cargando productos...

@@ -3,7 +3,8 @@
 import { useState, useEffect } from "react";
 import { supabase } from "../../lib/supabaseClient";
 import Sidebar from "../components/Sidebar";
-import { DollarSign, Loader2, Filter } from "lucide-react";
+import { DollarSign, Loader2, Filter ,FileSpreadsheet } from "lucide-react";
+import * as XLSX from "xlsx";
 
 type Pago = {
   id: string;
@@ -79,6 +80,28 @@ export default function PaginaPagos() {
     setFechaHasta("");
   }
 
+  function exportarExcel() {
+    const filas = pagosFiltrados.map((p) => ({
+      Usuario: p.usuarios?.nombre_completo ?? "Usuario eliminado",
+      Fecha: formatearFechaCorta(p.fecha_pago),
+      Método: p.metodo_pago,
+      Monto: p.monto,
+    }));
+
+    const hoja = XLSX.utils.json_to_sheet(filas);
+    const libro = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(libro, hoja, "Pagos");
+
+    // Nombre del archivo según el rango de fechas seleccionado, si aplica
+    let nombreArchivo = "trazabilidad-pagos";
+    if (fechaDesde || fechaHasta) {
+      nombreArchivo += `_${fechaDesde || "inicio"}_a_${fechaHasta || "hoy"}`;
+    }
+    nombreArchivo += ".xlsx";
+
+    XLSX.writeFile(libro, nombreArchivo);
+  }
+
   return (
     <div className="flex min-h-screen bg-[#0B0B0B] text-white">
       <Sidebar />
@@ -147,20 +170,31 @@ export default function PaginaPagos() {
           )}
         </div>
 
-        {/* TOTAL FILTRADO */}
+        {/* TOTAL FILTRADO + EXPORTAR */}
         {!cargando && (
-          <div className="bg-[#c43232]/10 border border-[#c43232]/40 rounded-xl px-5 py-3 mb-6 inline-block">
-            <span className="text-xs text-gray-400 mr-2">
-              Total ({pagosFiltrados.length} transacciones):
-            </span>
-            <span className="text-lg font-black text-[#c43232]">
-              {formatearMoneda(totalFiltrado)}
-            </span>
+          <div className="flex items-center gap-3 mb-6 flex-wrap">
+            <div className="bg-[#c43232]/10 border border-[#c43232]/40 rounded-xl px-5 py-3 inline-block">
+              <span className="text-xs text-gray-400 mr-2">
+                Total ({pagosFiltrados.length} transacciones):
+              </span>
+              <span className="text-lg font-black text-[#c43232]">
+                {formatearMoneda(totalFiltrado)}
+              </span>
+            </div>
+
+            {pagosFiltrados.length > 0 && (
+              <button
+                onClick={exportarExcel}
+                className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2.5 rounded-xl transition text-sm"
+              >
+                <FileSpreadsheet size={16} /> Exportar a Excel
+              </button>
+            )}
           </div>
         )}
 
         {/* TABLA */}
-        <div className="bg-[#121212] border border-[#1F1F1F] rounded-2xl overflow-hidden">
+        <div className="bg-[#121212] border border-[#1F1F1F] rounded-2xl overflow-auto max-h-[600px]">
           {cargando && (
             <p className="flex items-center justify-center gap-2 text-sm text-gray-500 py-10">
               <Loader2 size={16} className="animate-spin" /> Cargando pagos...

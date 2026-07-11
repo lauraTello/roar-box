@@ -135,7 +135,7 @@ export default function PaginaAsistencias() {
         )}
 
         {!cargando && usuariosFiltrados.length > 0 && (
-          <div className="bg-[#121212] border border-[#1F1F1F] rounded-2xl overflow-x-auto">
+          <div className="bg-[#121212] border border-[#1F1F1F] rounded-2xl overflow-auto max-h-[600px]">
             <table className="text-sm border-collapse">
               <thead>
                 <tr>

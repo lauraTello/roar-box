@@ -362,7 +362,7 @@ export default function PaginaEscanear() {
                   </h2>
                 </div>
 
-                <div className="bg-[#121212] border border-[#1F1F1F] rounded-2xl p-4">
+                <div className="bg-[#121212] border border-[#1F1F1F] rounded-2xl p-4 max-h-[300px] overflow-y-auto">
                   <div className="flex flex-col divide-y divide-[#1F1F1F]">
                     {resumenSemanal.map((r) => {
                       const completo = r.visitas >= r.limite;
