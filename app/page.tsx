@@ -140,7 +140,7 @@ function EstadoBadge({ estado }: { estado: string }) {
 const DURACION_PLAN_DIAS: Record<string, number> = {
   "Plan f.": 13,
   "Mensualidad": 30,
-  "Plan M": 8,
+  "Promociones": 8,
   "Clase Dia": 1,
 };
 
@@ -1127,8 +1127,8 @@ export default function Dashboard() {
                 >
                   <option value="Clase Dia">Clase Dia</option>
                   <option value="Plan f.">Plan Frecuencia.</option>
-                  <option value="Mensualidad">Plan Mensual</option>
-                  <option value="Plan M">Plan Musculación</option>
+                  <option value="Mensualidad">Mensualidad</option>
+                  <option value="Promociones">Promociones</option>
                 </select>
               </div>
 
