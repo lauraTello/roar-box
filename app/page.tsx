@@ -275,6 +275,7 @@ type Pago = {
 export default function Dashboard() {
   const [mostrarModal, setMostrarModal] = useState(false);
   const [busqueda, setBusqueda] = useState("");
+  const [filtroAlertas, setFiltroAlertas] = useState<"todos" | "vencidos" | "por_vencer">("todos");
 
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [cargandoUsuarios, setCargandoUsuarios] = useState(true);
@@ -721,7 +722,11 @@ export default function Dashboard() {
     currency: "COP",
     minimumFractionDigits: 0,
   });
-  const alertas = calcularAlertas(usuarios);
+  const alertas = calcularAlertas(usuarios).filter((a) => {
+    if (filtroAlertas === "vencidos") return a.urgencia === "alta" && a.restante.includes("Venció");
+    if (filtroAlertas === "por_vencer") return !a.restante.includes("Venció");
+    return true;
+  });
 
   return (
     <div className="flex min-h-screen bg-[#0B0B0B] text-white">
@@ -907,6 +912,39 @@ export default function Dashboard() {
             title="Alertas de Vencimiento Críticas"
             icon={<AlertTriangle size={16} className="text-[#c43232]" />}
           >
+            <div className="flex gap-2 mb-1">
+              <button
+                onClick={() => setFiltroAlertas("todos")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  filtroAlertas === "todos"
+                    ? "bg-[#1F1F1F] text-white"
+                    : "text-gray-500 hover:text-white"
+                }`}
+              >
+                Todos
+              </button>
+              <button
+                onClick={() => setFiltroAlertas("por_vencer")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  filtroAlertas === "por_vencer"
+                    ? "bg-amber-500/20 text-amber-400 border border-amber-500/40"
+                    : "text-gray-500 hover:text-amber-400"
+                }`}
+              >
+                Por Vencer
+              </button>
+              <button
+                onClick={() => setFiltroAlertas("vencidos")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  filtroAlertas === "vencidos"
+                    ? "bg-[#c43232]/20 text-[#c43232] border border-[#c43232]/40"
+                    : "text-gray-500 hover:text-[#c43232]"
+                }`}
+              >
+                Vencidos
+              </button>
+            </div>
+
             <div className="flex flex-col gap-3 max-h-[420px] overflow-y-auto">
               {!cargandoUsuarios && alertas.length === 0 && (
                 <p className="text-sm text-gray-600 py-4 text-center">
