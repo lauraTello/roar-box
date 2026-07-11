@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { supabase } from "../../lib/supabaseClient";
 import Sidebar from "../components/Sidebar";
-import { DollarSign, Loader2, Filter ,FileSpreadsheet } from "lucide-react";
+import { DollarSign, Loader2, Filter ,FileSpreadsheet,Trash2 } from "lucide-react";
 import * as XLSX from "xlsx";
 
 type Pago = {
@@ -35,9 +35,11 @@ export default function PaginaPagos() {
   const [pagos, setPagos] = useState<Pago[]>([]);
   const [cargando, setCargando] = useState(true);
 
-  const [busquedaUsuario, setBusquedaUsuario] = useState("");
+ const [busquedaUsuario, setBusquedaUsuario] = useState("");
   const [fechaDesde, setFechaDesde] = useState("");
   const [fechaHasta, setFechaHasta] = useState("");
+  const [pagoAEliminar, setPagoAEliminar] = useState<Pago | null>(null);
+  const [eliminando, setEliminando] = useState(false);
 
   useEffect(() => {
     cargarPagos();
@@ -56,6 +58,24 @@ export default function PaginaPagos() {
       setPagos(data as unknown as Pago[]);
     }
     setCargando(false);
+  }
+
+  async function confirmarEliminarPago() {
+    if (!pagoAEliminar) return;
+    setEliminando(true);
+
+    const { error } = await supabase
+      .from("pagos")
+      .delete()
+      .eq("id", pagoAEliminar.id);
+
+    if (error) {
+      console.error("Error eliminando pago:", error.message);
+    }
+
+    await cargarPagos();
+    setEliminando(false);
+    setPagoAEliminar(null);
   }
 
   const pagosFiltrados = pagos.filter((p) => {
@@ -215,6 +235,7 @@ export default function PaginaPagos() {
                   <th className="px-5 py-3">Fecha</th>
                   <th className="px-5 py-3">Método</th>
                   <th className="px-5 py-3 text-right">Monto</th>
+                  <th className="px-5 py-3 text-right">Acción</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1F1F1F]">
@@ -232,6 +253,15 @@ export default function PaginaPagos() {
                     <td className="px-5 py-3 text-right font-bold text-emerald-400">
                       {formatearMoneda(p.monto)}
                     </td>
+                    <td className="px-5 py-3 text-right">
+                      <button
+                        onClick={() => setPagoAEliminar(p)}
+                        title="Eliminar pago"
+                        className="p-1.5 rounded-lg text-gray-500 hover:text-[#c43232] hover:bg-[#c43232]/10 transition"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -239,6 +269,49 @@ export default function PaginaPagos() {
           )}
         </div>
       </main>
+
+      {/* MODAL: Confirmación de eliminar pago */}
+      {pagoAEliminar && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+          <div className="bg-[#121212] border border-[#1F1F1F] rounded-2xl p-6 w-full max-w-sm">
+            <div className="flex items-center gap-3 mb-3">
+              <div className="w-10 h-10 rounded-full bg-[#c43232]/10 flex items-center justify-center shrink-0">
+                <Trash2 size={18} className="text-[#c43232]" />
+              </div>
+              <h3 className="text-lg font-bold text-white">¿Eliminar este pago?</h3>
+            </div>
+            <p className="text-sm text-gray-400 mb-2">
+              Vas a eliminar el pago de{" "}
+              <span className="text-white font-semibold">
+                {pagoAEliminar.usuarios?.nombre_completo ?? "Usuario eliminado"}
+              </span>{" "}
+              por {formatearMoneda(pagoAEliminar.monto)}.
+            </p>
+            <p className="text-sm text-amber-500 mb-6">
+              Esto solo elimina el registro del pago. Si fue una renovación, recuerda
+              corregir manualmente la fecha de vencimiento del usuario en "Editar"
+              dentro de La Manada.
+            </p>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setPagoAEliminar(null)}
+                disabled={eliminando}
+                className="flex-1 bg-[#1F1F1F] hover:bg-[#2A2A2A] text-white font-bold py-2.5 rounded-xl transition disabled:opacity-60"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={confirmarEliminarPago}
+                disabled={eliminando}
+                className="flex-1 flex items-center justify-center gap-2 bg-[#c43232] hover:bg-[#c41840] disabled:opacity-60 text-white font-bold py-2.5 rounded-xl transition"
+              >
+                {eliminando && <Loader2 size={16} className="animate-spin" />}
+                {eliminando ? "Eliminando..." : "Sí, eliminar"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
