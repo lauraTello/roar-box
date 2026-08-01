@@ -12,7 +12,8 @@ import {
   LogOut,
   ScanLine,
   CalendarCheck,
-  ShoppingCart
+  ShoppingCart,
+  Plus
 } from "lucide-react";
 import { supabase } from "../../lib/supabaseClient";
 import { useRol } from "../../lib/RolContext";
@@ -31,7 +32,7 @@ const enlacesAdmin = [
 ];
 
 const enlacesEntrenador = [
-  { href: "/escanear", label: "Escanear Asistencia", icon: ScanLine },
+  { href: "/escanear", label: "Registrar Asistencia", icon: Plus },
   { href: "/usuarios", label: "La Manada (Usuarios)", icon: Users },
   { href: "/tienda", label: "Inventario Tienda", icon: ShoppingBag },
   { href: "/tienda/ventas", label: "Ventas Tienda", icon: Receipt },

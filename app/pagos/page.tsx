@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { supabase } from "../../lib/supabaseClient";
 import Sidebar from "../components/Sidebar";
-import { DollarSign, Loader2, Filter ,FileSpreadsheet,Trash2 } from "lucide-react";
+import { DollarSign, Loader2, Filter, FileSpreadsheet, Trash2, Pencil } from "lucide-react";
 import * as XLSX from "xlsx";
 
 type Pago = {
@@ -41,6 +41,13 @@ export default function PaginaPagos() {
   const [pagoAEliminar, setPagoAEliminar] = useState<Pago | null>(null);
   const [eliminando, setEliminando] = useState(false);
 
+  const [pagoEditando, setPagoEditando] = useState<Pago | null>(null);
+  const [montoEdicion, setMontoEdicion] = useState("");
+  const [metodoEdicion, setMetodoEdicion] = useState("Efectivo");
+  const [fechaEdicion, setFechaEdicion] = useState("");
+  const [guardandoEdicion, setGuardandoEdicion] = useState(false);
+  const [errorEdicion, setErrorEdicion] = useState<string | null>(null);
+
   useEffect(() => {
     cargarPagos();
   }, []);
@@ -76,6 +83,51 @@ export default function PaginaPagos() {
     await cargarPagos();
     setEliminando(false);
     setPagoAEliminar(null);
+  }
+  function abrirEdicionPago(pago: Pago) {
+    setPagoEditando(pago);
+    setMontoEdicion(String(pago.monto));
+    setMetodoEdicion(pago.metodo_pago);
+    setFechaEdicion(pago.fecha_pago.slice(0, 10));
+    setErrorEdicion(null);
+  }
+
+  function cerrarEdicionPago() {
+    setPagoEditando(null);
+    setErrorEdicion(null);
+  }
+
+  async function guardarEdicionPago(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pagoEditando) return;
+    setErrorEdicion(null);
+
+    const montoNumero = parseFloat(montoEdicion);
+    if (!montoNumero || montoNumero <= 0) {
+      setErrorEdicion("Ingresa un monto válido.");
+      return;
+    }
+
+    setGuardandoEdicion(true);
+
+    const { error } = await supabase
+      .from("pagos")
+      .update({
+        monto: montoNumero,
+        metodo_pago: metodoEdicion,
+        fecha_pago: fechaEdicion,
+      })
+      .eq("id", pagoEditando.id);
+
+    if (error) {
+      setErrorEdicion("No se pudo actualizar el pago. Intenta de nuevo.");
+      setGuardandoEdicion(false);
+      return;
+    }
+
+    await cargarPagos();
+    setGuardandoEdicion(false);
+    cerrarEdicionPago();
   }
 
   const pagosFiltrados = pagos.filter((p) => {
@@ -254,13 +306,22 @@ export default function PaginaPagos() {
                       {formatearMoneda(p.monto)}
                     </td>
                     <td className="px-5 py-3 text-right">
-                      <button
-                        onClick={() => setPagoAEliminar(p)}
-                        title="Eliminar pago"
-                        className="p-1.5 rounded-lg text-gray-500 hover:text-[#c43232] hover:bg-[#c43232]/10 transition"
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          onClick={() => abrirEdicionPago(p)}
+                          title="Editar pago"
+                          className="p-1.5 rounded-lg text-gray-500 hover:text-white hover:bg-[#1F1F1F] transition"
+                        >
+                          <Pencil size={14} />
+                        </button>
+                        <button
+                          onClick={() => setPagoAEliminar(p)}
+                          title="Eliminar pago"
+                          className="p-1.5 rounded-lg text-gray-500 hover:text-[#c43232] hover:bg-[#c43232]/10 transition"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -309,6 +370,86 @@ export default function PaginaPagos() {
                 {eliminando ? "Eliminando..." : "Sí, eliminar"}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: Editar pago */}
+      {pagoEditando && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+          <div className="bg-[#121212] border border-[#1F1F1F] rounded-2xl p-6 w-full max-w-sm">
+            <h3 className="text-lg font-bold text-white mb-1">Editar Pago</h3>
+            <p className="text-sm text-gray-500 mb-5">
+              {pagoEditando.usuarios?.nombre_completo ?? "Usuario eliminado"}
+            </p>
+
+            <form onSubmit={guardarEdicionPago} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-400 mb-1.5">
+                  Fecha
+                </label>
+                <input
+                  type="date"
+                  value={fechaEdicion}
+                  onChange={(e) => setFechaEdicion(e.target.value)}
+                  className="w-full bg-[#0B0B0B] border border-[#1F1F1F] rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#c43232] transition [color-scheme:dark]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-400 mb-1.5">
+                  Monto
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="100"
+                  value={montoEdicion}
+                  onChange={(e) => setMontoEdicion(e.target.value)}
+                  className="w-full bg-[#0B0B0B] border border-[#1F1F1F] rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#c43232] transition"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-400 mb-1.5">
+                  Método de pago
+                </label>
+                <select
+                  value={metodoEdicion}
+                  onChange={(e) => setMetodoEdicion(e.target.value)}
+                  className="w-full bg-[#0B0B0B] border border-[#1F1F1F] rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#c43232] transition"
+                >
+                  <option value="Efectivo">Efectivo</option>
+                  <option value="Transferencia">Transferencia</option>
+                  <option value="Tarjeta">Tarjeta</option>
+                  <option value="Nequi/Daviplata">Nequi/Daviplata</option>
+                </select>
+              </div>
+
+              {errorEdicion && (
+                <p className="text-sm text-[#c43232] bg-[#c43232]/10 border border-[#c43232]/30 rounded-lg px-3 py-2">
+                  {errorEdicion}
+                </p>
+              )}
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={cerrarEdicionPago}
+                  className="flex-1 bg-[#1F1F1F] hover:bg-[#2A2A2A] text-white font-bold py-2.5 rounded-xl transition"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={guardandoEdicion}
+                  className="flex-1 flex items-center justify-center gap-2 bg-[#c43232] hover:bg-[#c41840] disabled:opacity-60 text-white font-bold py-2.5 rounded-xl transition"
+                >
+                  {guardandoEdicion && <Loader2 size={16} className="animate-spin" />}
+                  {guardandoEdicion ? "Guardando..." : "Guardar Cambios"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

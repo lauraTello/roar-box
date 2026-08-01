@@ -2,7 +2,6 @@
 
 import { useState, useEffect } from "react";
 import { supabase } from "../lib/supabaseClient";
-import { QRCodeSVG } from "qrcode.react";
 import Sidebar from "./components/Sidebar";
 import Link from "next/link";
 import {
@@ -19,8 +18,8 @@ import {
   Pencil,
   Trash2,
   RefreshCw,
-  QrCode,
-   ScanLine
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import {
   LineChart,
@@ -44,6 +43,7 @@ const datosIngresos = [
   { mes: "May", ingresos: 3200 },
   { mes: "Jun", ingresos: 2800 },
 ];
+
 
 
 /* ------------------------------------------------------------------ */
@@ -148,6 +148,12 @@ const DURACION_PLAN_DIAS: Record<string, number> = {
                   
 function formatearFecha(fecha: Date): string {
   return fecha.toISOString().split("T")[0];
+}
+
+function sumarUnMes(fechaTexto: string): string {
+  const [anio, mes, dia] = fechaTexto.split("-").map(Number);
+  const fecha = new Date(anio, mes - 1 + 1, dia);
+  return formatearFecha(fecha);
 }
 function formatearMoneda(valor: number): string {
   return valor.toLocaleString("es-CO", {
@@ -275,6 +281,7 @@ type Pago = {
 export default function Dashboard() {
   const [mostrarModal, setMostrarModal] = useState(false);
   const [busqueda, setBusqueda] = useState("");
+  const [mostrarSensibles, setMostrarSensibles] = useState(false);
   const [filtroAlertas, setFiltroAlertas] = useState<"todos" | "vencidos" | "por_vencer">("todos");
 
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
@@ -291,8 +298,7 @@ export default function Dashboard() {
   const [usuarioAEliminar, setUsuarioAEliminar] = useState<Usuario | null>(null);
   const [eliminando, setEliminando] = useState(false);
 
-  // Usuario cuyo QR se está mostrando (controla el modal de "Ver QR")
-  const [usuarioQR, setUsuarioQR] = useState<Usuario | null>(null);
+  
   // Modal de registro rápido de Clase Día (usuario genérico)
   const [mostrarModalClase, setMostrarModalClase] = useState(false);
   const [montoClase, setMontoClase] = useState("");
@@ -455,10 +461,28 @@ export default function Dashboard() {
     }
   }
 
-  
+  // Trae el monto del pago más reciente de un usuario, para prellenar el formulario
+  async function obtenerUltimoMonto(usuarioId: string): Promise<string> {
+    const { data, error } = await supabase
+      .from("pagos")
+      .select("monto")
+      .eq("usuario_id", usuarioId)
+      .order("fecha_pago", { ascending: false })
+      .limit(1)
+      .single();
+
+    if (error || !data) return "";
+    return String(data.monto);
+  }
 
   function actualizarCampo(campo: keyof FormularioUsuario, valor: string) {
-    setFormulario((prev) => ({ ...prev, [campo]: valor }));
+    setFormulario((prev) => {
+      // Al cambiar la fecha de inicio, sugiere automáticamente el vencimiento un mes después
+      if (campo === "fecha_inicio" && valor) {
+        return { ...prev, fecha_inicio: valor, fecha_vencimiento: sumarUnMes(valor) };
+      }
+      return { ...prev, [campo]: valor };
+    });
   }
 
   // Abre el modal en modo "crear" (formulario vacío)
@@ -470,7 +494,9 @@ export default function Dashboard() {
   }
 
   // Abre el modal en modo "editar", precargado con los datos del usuario
-  function abrirModalEditar(u: Usuario) {
+  async function abrirModalEditar(u: Usuario) {
+    const ultimoMonto = await obtenerUltimoMonto(u.id);
+
     setUsuarioEditandoId(u.id);
     setFormulario({
       nombre_completo: u.nombre_completo,
@@ -480,7 +506,7 @@ export default function Dashboard() {
       fecha_inicio: u.fecha_inicio,
       fecha_vencimiento: u.fecha_vencimiento,
       metodo_pago: "Efectivo",
-      monto: "",
+      monto: ultimoMonto,
     });
     setErrorFormulario(null);
     setMostrarModal(true);
@@ -489,11 +515,13 @@ export default function Dashboard() {
   //Abrir modal renovar
   // Abre el modal en modo "renovar": fecha_inicio = hoy, fecha_vencimiento =
   // hoy + duración del plan. Listo para registrar el pago de la renovación.
-  function abrirModalRenovar(u: Usuario) {
+  async function abrirModalRenovar(u: Usuario) {
     const hoy = new Date();
     const dias = DURACION_PLAN_DIAS[u.plan] ?? 30;
     const nuevoVencimiento = new Date(hoy);
     nuevoVencimiento.setDate(hoy.getDate() + dias);
+
+    const ultimoMonto = await obtenerUltimoMonto(u.id);
 
     setUsuarioEditandoId(u.id);
     setFormulario({
@@ -504,7 +532,7 @@ export default function Dashboard() {
       fecha_inicio: formatearFecha(hoy),
       fecha_vencimiento: formatearFecha(nuevoVencimiento),
       metodo_pago: "Efectivo",
-      monto: "",
+      monto: ultimoMonto,
     });
     setErrorFormulario(null);
     setMostrarModal(true);
@@ -759,11 +787,18 @@ export default function Dashboard() {
             </p>
           </div>
           <div className="flex items-center gap-3">
+            <button
+              onClick={() => setMostrarSensibles((prev) => !prev)}
+              title={mostrarSensibles ? "Ocultar cifras" : "Mostrar cifras"}
+              className="flex items-center gap-2 bg-[#121212] hover:bg-[#1F1F1F] border border-[#1F1F1F] text-gray-400 hover:text-white font-bold px-4 py-3 rounded-xl transition"
+            >
+              {mostrarSensibles ? <EyeOff size={18} /> : <Eye size={18} />}
+            </button>
             <Link
               href="/escanear"
               className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-5 py-3 rounded-xl transition"
             >
-              <ScanLine size={18} /> Escanear Asistencia
+               <Plus size={18}/> Ingresar Asistencia
             </Link>
             <button
               onClick={() => {
@@ -789,13 +824,25 @@ export default function Dashboard() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-6">
           <StatCard
             label="Usuarios Activos"
-            value={cargandoUsuarios ? "..." : String(usuariosActivos)}
+            value={
+              !mostrarSensibles
+                ? "•••"
+                : cargandoUsuarios
+                ? "..."
+                : String(usuariosActivos)
+            }
             icon={<Users size={20} />}
           />
           <StatCard label="Asistencia Hoy" value={String(asistenciasHoy)} icon={<Calendar size={20} />} />
           <StatCard
             label="Ingresos Mes"
-            value={cargandoIngresos ? "..." : ingresosMesFormateado}
+            value={
+              !mostrarSensibles
+                ? "•••"
+                : cargandoIngresos
+                ? "..."
+                : ingresosMesFormateado
+            }
             icon={<DollarSign size={20} />}
           />
           <StatCard
@@ -878,13 +925,7 @@ export default function Dashboard() {
                             <RefreshCw size={14} />
                           </button>
                         )}
-                        <button
-                          onClick={() => setUsuarioQR(u)}
-                          title="Ver código QR"
-                          className="p-1.5 rounded-lg text-gray-500 hover:text-white hover:bg-[#1F1F1F] transition"
-                        >
-                          <QrCode size={14} />
-                        </button>
+                       
                         <button
                           onClick={() => abrirModalEditar(u)}
                           title="Editar usuario"
@@ -1169,7 +1210,7 @@ export default function Dashboard() {
                   onChange={(e) => actualizarCampo("plan", e.target.value)}
                   className="w-full bg-[#0B0B0B] border border-[#1F1F1F] rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#c43232] transition"
                 >
-                  <option value="Clase Dia">Clase Dia</option>
+                  
                   <option value="Plan f.">Plan Frecuencia.</option>
                   <option value="Plan f. 2">Plan Frecuencia (2x semana)</option>
                   <option value="Mensualidad">Mensualidad</option>
@@ -1327,30 +1368,7 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* MODAL: Código QR del usuario */}
-      {usuarioQR && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-          <div className="bg-[#121212] border border-[#1F1F1F] rounded-2xl p-6 w-full max-w-sm text-center">
-            <h3 className="text-lg font-bold text-white mb-1">
-              {usuarioQR.nombre_completo}
-            </h3>
-            <p className="text-sm text-gray-500 mb-5">
-              Este es su código de acceso para registrar asistencia.
-            </p>
-
-            <div className="bg-white rounded-xl p-4 inline-block">
-              <QRCodeSVG value={usuarioQR.id} size={200} />
-            </div>
-
-            <button
-              onClick={() => setUsuarioQR(null)}
-              className="w-full mt-5 bg-[#1F1F1F] hover:bg-[#2A2A2A] text-white font-bold py-2.5 rounded-xl transition"
-            >
-              Cerrar
-            </button>
-          </div>
-        </div>
-      )}
+      
 
       {/* MODAL: Registrar Clase Día (usuario genérico) */}
       {mostrarModalClase && (
