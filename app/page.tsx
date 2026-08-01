@@ -1020,7 +1020,7 @@ export default function Dashboard() {
                   {a.telefono ? (
                     <a
                       href={`https://wa.me/57${a.telefono.replace(/\D/g, "")}?text=${encodeURIComponent(
-                        `🦁 ¡Hola ${a.nombre}! Desde ROAR Box te recordamos que tu membresía necesita renovarse. Recuerda: el miedo huye cuando ruge el león. ¡Te esperamos en la Manada! 💪`
+                        `Hola ${a.nombre}. Desde ROAR Box te recordamos que tu membresía necesita renovarse. Recuerda: el miedo huye cuando ruge el león. Te esperamos en la Manada.`
                       )}`}
                       target="_blank"
                       rel="noopener noreferrer"
