@@ -218,9 +218,10 @@ function calcularAlertas(usuarios: Usuario[]): Alerta[] {
         urgencia = "media";
       }
 
-      return { id: u.id, nombre: u.nombre_completo, restante, urgencia };
+      return { id: u.id, nombre: u.nombre_completo, telefono: u.telefono, restante, urgencia };
     });
 }
+
 /* ------------------------------------------------------------------ */
 /* TIPOS                                                               */
 /* ------------------------------------------------------------------ */
@@ -251,6 +252,7 @@ type FormularioUsuario = {
 type Alerta = {
   id: string;
   nombre: string;
+  telefono: string | null;
   restante: string;
   urgencia: "alta" | "media";
 };
@@ -477,7 +479,6 @@ export default function Dashboard() {
 
   function actualizarCampo(campo: keyof FormularioUsuario, valor: string) {
     setFormulario((prev) => {
-      // Al cambiar la fecha de inicio, sugiere automáticamente el vencimiento un mes después
       if (campo === "fecha_inicio" && valor) {
         return { ...prev, fecha_inicio: valor, fecha_vencimiento: sumarUnMes(valor) };
       }
@@ -777,7 +778,7 @@ export default function Dashboard() {
             <h1 className="text-3xl font-black text-white">
               Roar Box  - Dashboard
             </h1>
-           <p className="text-white-500 text-sm mt-1">
+           <p className="text-white text-sm mt-1">
               Jamundí, Valle del Cauca ·{" "}
               {new Date().toLocaleDateString("es-CO", {
                 day: "numeric",
@@ -1016,9 +1017,20 @@ export default function Dashboard() {
                       {a.restante}
                     </p>
                   </div>
-                  <button className="flex items-center gap-1.5 bg-emerald-600/90 hover:bg-emerald-600 text-white text-xs font-bold px-3 py-2 rounded-lg transition">
-                    <MessageCircle size={14} /> Recordatorio WA
-                  </button>
+                  {a.telefono ? (
+                    <a
+                      href={`https://wa.me/57${a.telefono.replace(/\D/g, "")}?text=${encodeURIComponent(
+                        `🦁 ¡Hola ${a.nombre}! Desde ROAR Box te recordamos que tu membresía necesita renovarse. Recuerda: el miedo huye cuando ruge el león. ¡Te esperamos en la Manada! 💪`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-1.5 bg-emerald-600/90 hover:bg-emerald-600 text-white text-xs font-bold px-3 py-2 rounded-lg transition"
+                    >
+                      <MessageCircle size={14} /> Recordatorio WA
+                    </a>
+                  ) : (
+                    <span className="text-xs text-gray-600 italic px-3">Sin teléfono</span>
+                  )}
                 </div>
               ))}
             </div>
