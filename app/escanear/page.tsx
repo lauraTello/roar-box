@@ -113,9 +113,10 @@ export default function PaginaEscanear() {
       setAsistenciasHoy(data as unknown as AsistenciaHoy[]);
     }
   }
-
-  async function cargarResumenSemanal() {
-    const usuariosConLimite = usuarios.filter((u) => LIMITE_VISITAS_SEMANA[u.plan]);
+async function cargarResumenSemanal() {
+    const usuariosConLimite = usuarios.filter(
+      (u) => LIMITE_VISITAS_SEMANA[u.plan] && calcularEstado(u.fecha_vencimiento) === "Activa"
+    );
 
     if (usuariosConLimite.length === 0) {
       setResumenSemanal([]);
