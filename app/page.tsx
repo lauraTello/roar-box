@@ -31,20 +31,6 @@ import {
   CartesianGrid,
 } from "recharts";
 
-/* ------------------------------------------------------------------ */
-/* DATOS DE PRUEBA (mock) — reemplazar luego por fetch a tu API/BD     */
-/* ------------------------------------------------------------------ */
-
-const datosIngresos = [
-  { mes: "Ene", ingresos: 1900 },
-  { mes: "Feb", ingresos: 1500 },
-  { mes: "Mar", ingresos: 1500 },
-  { mes: "Abr", ingresos: 2400 },
-  { mes: "May", ingresos: 3200 },
-  { mes: "Jun", ingresos: 2800 },
-];
-
-
 
 /* ------------------------------------------------------------------ */
 /* COMPONENTES PEQUEÑOS                                                */
@@ -138,8 +124,8 @@ function EstadoBadge({ estado }: { estado: string }) {
 /* Duracion Plan Dias                                                 */
 /* ------------------------------------------------------------------ */
 const DURACION_PLAN_DIAS: Record<string, number> = {
-  "Plan f.": 13,
-  "Plan f. 2": 10,
+  "Plan f.": 30,
+  "Plan f. 2": 30,
   "Mensualidad": 30,
   "Promociones": 8,
   "Clase Dia": 1,
@@ -299,6 +285,7 @@ export default function Dashboard() {
   // Id del usuario que se está por eliminar (controla el popup de confirmación)
   const [usuarioAEliminar, setUsuarioAEliminar] = useState<Usuario | null>(null);
   const [eliminando, setEliminando] = useState(false);
+  const [ultimoPagoId, setUltimoPagoId] = useState<string | null>(null);
 
   
   // Modal de registro rápido de Clase Día (usuario genérico)
@@ -463,18 +450,18 @@ export default function Dashboard() {
     }
   }
 
-  // Trae el monto del pago más reciente de un usuario, para prellenar el formulario
-  async function obtenerUltimoMonto(usuarioId: string): Promise<string> {
+    // Trae el pago más reciente de un usuario (id + monto), para prellenar/corregir el formulario
+  async function obtenerUltimoPago(usuarioId: string): Promise<{ id: string; monto: string } | null> {
     const { data, error } = await supabase
       .from("pagos")
-      .select("monto")
+      .select("id, monto")
       .eq("usuario_id", usuarioId)
       .order("fecha_pago", { ascending: false })
       .limit(1)
       .single();
 
-    if (error || !data) return "";
-    return String(data.monto);
+    if (error || !data) return null;
+    return { id: data.id, monto: String(data.monto) };
   }
 
   function actualizarCampo(campo: keyof FormularioUsuario, valor: string) {
@@ -494,9 +481,11 @@ export default function Dashboard() {
     setMostrarModal(true);
   }
 
-  // Abre el modal en modo "editar", precargado con los datos del usuario
+    // Abre el modal en modo "editar", precargado con los datos del usuario.
+  // El monto se prellena con el último pago para poder CORREGIRLO (no crea uno nuevo).
   async function abrirModalEditar(u: Usuario) {
-    const ultimoMonto = await obtenerUltimoMonto(u.id);
+    const ultimoPago = await obtenerUltimoPago(u.id);
+    setUltimoPagoId(ultimoPago?.id ?? null);
 
     setUsuarioEditandoId(u.id);
     setFormulario({
@@ -507,22 +496,23 @@ export default function Dashboard() {
       fecha_inicio: u.fecha_inicio,
       fecha_vencimiento: u.fecha_vencimiento,
       metodo_pago: "Efectivo",
-      monto: ultimoMonto,
+      monto: ultimoPago?.monto ?? "",
     });
     setErrorFormulario(null);
     setMostrarModal(true);
   }
 
-  //Abrir modal renovar
+    //Abrir modal renovar
   // Abre el modal en modo "renovar": fecha_inicio = hoy, fecha_vencimiento =
-  // hoy + duración del plan. Listo para registrar el pago de la renovación.
+  // hoy + duración del plan. Siempre registra un pago NUEVO (nunca corrige uno viejo).
   async function abrirModalRenovar(u: Usuario) {
     const hoy = new Date();
     const dias = DURACION_PLAN_DIAS[u.plan] ?? 30;
     const nuevoVencimiento = new Date(hoy);
     nuevoVencimiento.setDate(hoy.getDate() + dias);
 
-    const ultimoMonto = await obtenerUltimoMonto(u.id);
+    setUltimoPagoId(null);
+    const ultimoPago = await obtenerUltimoPago(u.id);
 
     setUsuarioEditandoId(u.id);
     setFormulario({
@@ -533,12 +523,11 @@ export default function Dashboard() {
       fecha_inicio: formatearFecha(hoy),
       fecha_vencimiento: formatearFecha(nuevoVencimiento),
       metodo_pago: "Efectivo",
-      monto: ultimoMonto,
+      monto: ultimoPago?.monto ?? "",
     });
     setErrorFormulario(null);
     setMostrarModal(true);
   }
-
   function cerrarModal() {
     setMostrarModal(false);
     setUsuarioEditandoId(null);
@@ -591,16 +580,32 @@ export default function Dashboard() {
         return;
       }
 
-      // Si además se ingresó un monto, registramos un pago nuevo asociado
+      
+      // Si se ingresó un monto: si hay un pago previo (venimos de "Editar"), lo corregimos.
+      // Si no hay pago previo (venimos de "Renovar"), creamos uno nuevo.
       if (formulario.monto && parseFloat(formulario.monto) > 0) {
-        const { error: errorPago } = await supabase.from("pagos").insert({
-          usuario_id: usuarioEditandoId,
-          monto: parseFloat(formulario.monto),
-          metodo_pago: formulario.metodo_pago,
-          fecha_pago: formulario.fecha_inicio,
-        });
-        if (errorPago) {
-          console.error("Usuario actualizado, pero el pago falló:", errorPago.message);
+        if (ultimoPagoId) {
+          const { error: errorPago } = await supabase
+            .from("pagos")
+            .update({
+              monto: parseFloat(formulario.monto),
+              metodo_pago: formulario.metodo_pago,
+              fecha_pago: formulario.fecha_inicio,
+            })
+            .eq("id", ultimoPagoId);
+          if (errorPago) {
+            console.error("Usuario actualizado, pero la corrección del pago falló:", errorPago.message);
+          }
+        } else {
+          const { error: errorPago } = await supabase.from("pagos").insert({
+            usuario_id: usuarioEditandoId,
+            monto: parseFloat(formulario.monto),
+            metodo_pago: formulario.metodo_pago,
+            fecha_pago: formulario.fecha_inicio,
+          });
+          if (errorPago) {
+            console.error("Usuario actualizado, pero el pago falló:", errorPago.message);
+          }
         }
       }
     } else {
@@ -1016,21 +1021,7 @@ export default function Dashboard() {
                     >
                       {a.restante}
                     </p>
-                  </div>
-                  {a.telefono ? (
-                    <a
-                      href={`https://wa.me/57${a.telefono.replace(/\D/g, "")}?text=${encodeURIComponent(
-                        `Hola ${a.nombre}. Desde ROAR Box te recordamos que tu membresía necesita renovarse. Recuerda: el miedo huye cuando ruge el león. Te esperamos en la Manada.`
-                      )}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-1.5 bg-emerald-600/90 hover:bg-emerald-600 text-white text-xs font-bold px-3 py-2 rounded-lg transition"
-                    >
-                      <MessageCircle size={14} /> Recordatorio WA
-                    </a>
-                  ) : (
-                    <span className="text-xs text-gray-600 italic px-3">Sin teléfono</span>
-                  )}
+                  </div>                  
                 </div>
               ))}
             </div>
@@ -1223,8 +1214,8 @@ export default function Dashboard() {
                   className="w-full bg-[#0B0B0B] border border-[#1F1F1F] rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#c43232] transition"
                 >
                   
-                  <option value="Plan f.">Plan Frecuencia.</option>
-                  <option value="Plan f. 2">Plan Frecuencia (2x semana)</option>
+                  <option value="Plan f.">Plan Frecuencia (3x semana).</option>
+                  <option value="Plan f. 2">Plan Frecuencia (2x semana).</option>
                   <option value="Mensualidad">Mensualidad</option>
                   <option value="Promociones">Promociones</option>
                 </select>

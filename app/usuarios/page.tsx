@@ -30,8 +30,8 @@ type FormularioUsuario = {
 };
 
 const DURACION_PLAN_DIAS: Record<string, number> = {
-  "Plan f.": 13,
-  "Plan f. 2": 10,
+  "Plan f.": 30,
+  "Plan f. 2": 30,
   "Mensualidad": 30,
   "Promociones": 8,
   "Clase Dia": 1,
